@@ -1,0 +1,9 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {levels,newBall,step,LIMIT,RADIUS} from '../src/physics.js';
+
+test('neutral input keeps a resting ball at the start',()=>{const b=newBall(levels[0]);for(let i=0;i<1200;i++)step(b,{x:0,y:0},levels[0],1/120);assert.equal(b.x,levels[0].start[0]);assert.equal(b.z,levels[0].start[1]);});
+test('the perimeter contains the ball and reflects its velocity',()=>{const b={x:LIMIT-RADIUS-.001,z:0,vx:3,vz:0};step(b,{x:0,y:0},levels[0],1/120);assert.equal(b.x,LIMIT-RADIUS);assert.ok(b.vx<0);});
+test('a hole triggers a fall, adjacent wood does not',()=>{const [x,z,r]=levels[0].holes[0];assert.ok(step({x,z,vx:0,vz:0},{x:0,y:0},levels[0],1/120).hole);assert.equal(step({x:x+r+.3,z,vx:0,vz:0},{x:0,y:0},levels[0],1/120).hole,undefined);});
+test('wall collision prevents crossing',()=>{const b={x:-.9,z:1.15,vx:0,vz:-4};step(b,{x:0,y:-1},levels[0],1/120);assert.ok(b.z>=.8+.09+RADIUS);assert.ok(b.vz>0);});
+test('all levels have reachable rings and goal in configuration space',()=>{for(const level of levels){const spacing=.1, cells=89, start=level.start.map(v=>Math.round((v+4.4)/spacing)), queue=[start],seen=new Set([start.join(',')]);const valid=(i,j)=>{const x=i*spacing-4.4,z=j*spacing-4.4;return !level.holes.some(([hx,hz,r])=>Math.hypot(x-hx,z-hz)<r+.03)&&!level.walls.some(([wx,wz,w,h])=>Math.abs(x-wx)<w/2+RADIUS+.02&&Math.abs(z-wz)<h/2+RADIUS+.02);};for(let k=0;k<queue.length;k++){const [x,z]=queue[k];for(const [i,j] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){const key=`${i},${j}`;if(i>=0&&j>=0&&i<cells&&j<cells&&!seen.has(key)&&valid(i,j)){seen.add(key);queue.push([i,j]);}}}for(const [x,z] of [...level.rings,level.goal]){assert.ok(seen.has([Math.round((x+4.4)/spacing),Math.round((z+4.4)/spacing)].join(',')),`${level.name}: ${x}, ${z} unreachable`);}}});

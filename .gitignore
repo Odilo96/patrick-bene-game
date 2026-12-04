@@ -11,3 +11,8 @@ Desktop.ini
 # Temporäre Dateien und Protokolle
 *.log
 *.tmp
+node_modules/
+dist/
+.venv/
+__pycache__/
+test-results/

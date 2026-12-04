@@ -1,0 +1,2 @@
+websockets>=15.0,<17
+evdev>=1.9,<2; sys_platform == 'linux'
