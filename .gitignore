@@ -1,0 +1,13 @@
+# Lokale Betriebssystemdateien
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Lokale Konfiguration und Zugangsdaten
+.env
+.env.*
+!.env.example
+
+# Temporäre Dateien und Protokolle
+*.log
+*.tmp
