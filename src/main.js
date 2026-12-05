@@ -6,7 +6,7 @@ import {levels,newBall,step,RADIUS} from './physics.js';
 const $=id=>document.getElementById(id);
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let state='ready',levelIndex=0,ball=newBall(levels[0]),elapsed=0,attempts=0,collected=new Set(),keys=new Set(),input={x:0,y:0};
-let socket=null,board=null,boardAt=0,zero={x:0,y:0},calibration=[],calibrating=false,sensitivity=1,muted=false,audio,rollOsc,rollGain,lastImpact=0;
+let controlMode='keyboard',socket=null,board=null,boardAt=0,zero={x:0,y:0},calibration=[],calibrating=false,sensitivity=1,muted=false,audio,rollOsc,rollGain,lastImpact=0;
 let accumulator=0,last=performance.now(),scene,renderer,camera,table,ballMesh,goalMesh,ringMeshes=[],particles=[];
 const timeText=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${(n%60).toFixed(2).padStart(5,'0')}`;
 function best(){try{return Number(localStorage.getItem(`schieflage-best-${levelIndex}`))||0;}catch{return 0;}}
@@ -66,24 +66,49 @@ function resize(){if(!renderer)return;const {width,height}=$('scene').getBoundin
 function resetBall(){ball=newBall(levels[levelIndex]);if(ballMesh){gsap.killTweensOf(ballMesh.position);gsap.killTweensOf(ballMesh.scale);ballMesh.position.set(ball.x,RADIUS,ball.z);ballMesh.scale.setScalar(1);ballMesh.rotation.set(0,0,0);}collected.clear();ringMeshes.forEach(m=>{m.visible=true;gsap.killTweensOf(m.scale);m.scale.setScalar(1);});elapsed=0;accumulator=0;$('time').textContent=timeText(0);$('rings').textContent='0 / 3';}
 function burst(x,z,color,count=30){if(reduce)return;for(let i=0;i<count;i++){const m=mesh(new THREE.IcosahedronGeometry(.035+Math.random()*.04),material(color,{emissive:color,emissiveIntensity:.4}),scene);const position=new THREE.Vector3(x,.3,z).applyMatrix4(table.matrixWorld);m.position.copy(position);m.userData={vx:(Math.random()-.5)*3,vy:1+Math.random()*3,vz:(Math.random()-.5)*3,life:1.2};particles.push(m);}}
 function showOverlay(title,text,button,kicker){$('result-title').textContent=title;$('result-text').textContent=text;$('start').textContent=button;$('result-kicker').textContent=kicker;$('overlay').hidden=false;gsap.fromTo('.result-card',{opacity:0,y:reduce?0:15},{opacity:1,y:0,duration:reduce?0:.35});}
-function start(){if(!renderer)return;initAudio();gsap.killTweensOf($('mascot'));$('mascot').hidden=true;if(state==='won'&&levelIndex<levels.length-1){levelIndex++;$('level').value=String(levelIndex);buildBoard();updateBest();}resetBall();attempts++;$('attempts').textContent=attempts;state='playing';$('overlay').hidden=true;$('pause').textContent='Pause';$('status').textContent='SAMMLE 3 RINGE · ERREICHE DAS ZIEL';sound('start');}
+function start(){if(!renderer||!canUseControl())return;initAudio();gsap.killTweensOf($('mascot'));$('mascot').hidden=true;if(state==='won'&&levelIndex<levels.length-1){levelIndex++;$('level').value=String(levelIndex);buildBoard();updateBest();}resetBall();attempts++;$('attempts').textContent=attempts;state='playing';$('overlay').hidden=true;$('pause').textContent='Pause';$('status').textContent='SAMMLE 3 RINGE · ERREICHE DAS ZIEL';sound('start');}
 function lose(hole){state='falling';sound('fall');$('status').textContent='DAS WAR WOHL ZU SCHIEF.';burst(ball.x,ball.z,0xe8c177,18);gsap.to(ballMesh.position,{x:hole[0],z:hole[1],y:-1.6,duration:.65,ease:'power2.in'});gsap.to(ballMesh.scale,{x:.1,y:.1,z:.1,duration:.65});setTimeout(()=>{if(state!=='falling')return;state='lost';$('mascot').hidden=false;showOverlay('Tja. Reingefallen.',`${collected.size} von 3 Ringen · ${timeText(elapsed)}. Der kleine Spötter hat gut lachen. Du bekommst eine neue Chance.`,'Noch eine Runde ↻','DAS LOCH HAT GEWONNEN');if(!reduce)gsap.fromTo($('mascot'),{rotation:-8,y:0},{rotation:8,y:-8,duration:.18,repeat:7,yoyo:true,ease:'sine.inOut'});},700);}
 function win(){state='won';saveBest();sound('win');burst(ball.x,ball.z,0xe8f58c,85);$('status').textContent='SAUBER BALANCIERT!';$('mascot').hidden=true;showOverlay('Voll im Gleichgewicht.',`Alle Ringe. Keine Löcher. ${timeText(elapsed)}. ${levelIndex===2?'Alle drei Parcours sind geschafft!':'Bereit für etwas mehr Schieflage?'}`,levelIndex<2?'Nächster Parcours ↗':'Noch einmal spielen ↻','ZIEL ERREICHT');}
-function pause(){if(state==='playing'){state='paused';$('pause').textContent='Fortsetzen';showOverlay('Kurz durchatmen.','Die Kugel wartet auf dich. Dein Lauf geht gleich weiter.','Weiter geht’s','PAUSE');}else if(state==='paused'){state='playing';$('overlay').hidden=true;$('pause').textContent='Pause';}}
-function boardLost(message){board=null;calibrating=false;calibration=[];$('source').textContent='TASTATUR';$('board-message').textContent=message;if(state==='playing'){pause();$('result-text').textContent='Board-Signal verloren. Prüfe die Verbindung oder spiele mit der Tastatur weiter.';}}
+function pause(){if(state==='playing'){state='paused';$('pause').textContent='Fortsetzen';showOverlay('Kurz durchatmen.','Die Kugel wartet auf dich. Dein Lauf geht gleich weiter.','Weiter geht’s','PAUSE');}else if(state==='paused'&&canUseControl()){state='playing';$('overlay').hidden=true;$('pause').textContent='Pause';}}
+function boardReady(){return board&&board.weight>=5&&performance.now()-boardAt<=1200;}
+function updateControl(){
+  const isBoard=controlMode==='board';
+  $('source').textContent=isBoard?'WII BOARD':'TASTATUR';
+  $('control-keyboard').setAttribute('aria-pressed',String(!isBoard));
+  $('control-board').setAttribute('aria-pressed',String(isBoard));
+  $('calibrate').disabled=!isBoard||!boardReady();
+  document.querySelectorAll('[data-dir]').forEach(button=>{button.disabled=isBoard;});
+  $('control-message').textContent=isBoard?(boardReady()?'Balance Board ausgewählt. Zum Start mittig stehen und kalibrieren.':'Balance Board ausgewählt. Bitte verbinden und darauf stellen.'):'Pfeiltasten oder WASD. Auf dem Handy: Steuerkreuz.';
+}
+function canUseControl(){
+  if(controlMode!=='board')return true;
+  if(boardReady()&&!calibrating)return true;
+  const message=calibrating?'Bitte warten, bis die Kalibrierung abgeschlossen ist.':'Bitte das Balance Board verbinden und darauf stellen oder auf Tastatur wechseln.';
+  $('control-message').textContent=message;
+  if(!$('overlay').hidden)$('result-text').textContent=message;
+  return false;
+}
+function setControl(mode){
+  if(controlMode===mode)return;
+  controlMode=mode;keys.clear();input={x:0,y:0};ball.vx=0;ball.vz=0;calibrating=false;calibration=[];
+  if(state==='playing')pause();
+  updateControl();
+  if(state==='paused')$('result-text').textContent=mode==='keyboard'?'Tastatur ausgewählt. Setze deinen Lauf mit den Pfeiltasten oder WASD fort.':boardReady()?'Balance Board ausgewählt. Kalibriere bei Bedarf und setze deinen Lauf fort.':'Balance Board ausgewählt. Bitte verbinden und darauf stellen oder zurück zur Tastatur wechseln.';
+}
+function boardLost(message){board=null;calibrating=false;calibration=[];updateControl();$('board-message').textContent=message;if(controlMode==='board'&&state==='playing'){input={x:0,y:0};pause();$('result-text').textContent='Board-Signal verloren. Prüfe die Verbindung oder wähle Tastatur, um weiterzuspielen.';}}
 function connect(){
-  if(socket){socket.close();socket=null;boardLost('Board getrennt. Tastatur ist aktiv.');$('connect').textContent='↗';return;}
+  if(socket){socket.close();socket=null;boardLost('Board getrennt. Mit ↗ erneut verbinden.');$('connect').textContent='↗';return;}
   let url;try{url=new URL($('bridge').value);if(!['ws:','wss:'].includes(url.protocol))throw Error();}catch{$('board-message').textContent='Bitte eine gültige ws:// oder wss:// Adresse eingeben.';return;}
   const ws=new WebSocket(url);socket=ws;$('board-message').textContent='Verbinde mit Board-Brücke …';
   ws.onopen=()=>{$('connect').textContent='×';$('board-message').textContent='Brücke verbunden. Warte auf Board-Daten …';};
-  ws.onmessage=e=>{if(socket!==ws)return;try{const data=JSON.parse(e.data);if(data.type!=='balance'||![data.x,data.y,data.weight].every(Number.isFinite))return;if(data.connected===false){boardLost('Board nicht verfügbar. Bluetooth-Verbindung prüfen.');return;}board={x:Math.max(-1,Math.min(1,data.x)),y:Math.max(-1,Math.min(1,data.y)),weight:data.weight};boardAt=performance.now();$('source').textContent='WII BOARD';if(data.weight<5){if(state==='playing'){pause();$('result-text').textContent='Bitte wieder auf das Balance Board stellen und den Lauf fortsetzen.';}return;}if(calibrating){calibration.push({...board});if(calibration.length>=60){zero={x:calibration.reduce((s,v)=>s+v.x,0)/calibration.length,y:calibration.reduce((s,v)=>s+v.y,0)/calibration.length};calibrating=false;$('board-message').textContent='Kalibriert. Leicht nach vorn, hinten, links oder rechts lehnen.';}}else $('board-message').textContent=`Board aktiv · ${data.weight.toFixed(1)} kg${data.demo?' · SIMULATION':''}`;}catch{/* Ignore malformed messages. */}};
+  ws.onmessage=e=>{if(socket!==ws)return;try{const data=JSON.parse(e.data);if(data.type!=='balance'||![data.x,data.y,data.weight].every(Number.isFinite))return;if(data.connected===false){boardLost('Board nicht verfügbar. Bluetooth-Verbindung prüfen.');return;}board={x:Math.max(-1,Math.min(1,data.x)),y:Math.max(-1,Math.min(1,data.y)),weight:data.weight};boardAt=performance.now();updateControl();if(data.weight<5){if(controlMode==='board'&&state==='playing'){input={x:0,y:0};pause();$('result-text').textContent='Bitte wieder auf das Balance Board stellen oder Tastatur auswählen.';}return;}if(calibrating){calibration.push({...board});if(calibration.length>=60){zero={x:calibration.reduce((s,v)=>s+v.x,0)/calibration.length,y:calibration.reduce((s,v)=>s+v.y,0)/calibration.length};calibrating=false;$('board-message').textContent='Kalibriert. Leicht nach vorn, hinten, links oder rechts lehnen.';}}else $('board-message').textContent=`Board verbunden · ${data.weight.toFixed(1)} kg${data.demo?' · SIMULATION':''}`;}catch{/* Ignore malformed messages. */}};
   ws.onerror=()=>{if(socket===ws)$('board-message').textContent='Verbindung fehlgeschlagen. Läuft die Board-Brücke?';};
   ws.onclose=()=>{if(socket!==ws)return;socket=null;$('connect').textContent='↗';boardLost('Verbindung getrennt. Mit ↗ erneut verbinden.');};
 }
 function getInput(dt){
   let x=0,y=0;
   if(board&&performance.now()-boardAt>1200)boardLost('Kein aktuelles Board-Signal. Bitte neu verbinden.');
-  if(board&&board.weight>=5){x=(board.x-zero.x)*3;y=(board.y-zero.y)*3;}else{x=Number(keys.has('right'))-Number(keys.has('left'));y=Number(keys.has('down'))-Number(keys.has('up'));}
+  if(controlMode==='board'){if(boardReady()&&!calibrating){x=(board.x-zero.x)*3;y=(board.y-zero.y)*3;}}else{x=Number(keys.has('right'))-Number(keys.has('left'));y=Number(keys.has('down'))-Number(keys.has('up'));}
   if($('invert-x').checked)x=-x;if($('invert-y').checked)y=-y;
   const dead=v=>Math.abs(v)<.055?0:v;
   const smoothing=1-Math.exp(-9*dt);input.x+=(Math.max(-1,Math.min(1,dead(x)*sensitivity))-input.x)*smoothing;input.y+=(Math.max(-1,Math.min(1,dead(y)*sensitivity))-input.y)*smoothing;
@@ -107,13 +132,14 @@ function tick(now){
   renderer.render(scene,camera);
 }
 const keyMap={ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
-window.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;if(keyMap[e.code]){e.preventDefault();keys.add(keyMap[e.code]);}if(e.code==='Space'){e.preventDefault();if(!e.repeat)pause();}if(e.code==='KeyR'&&!e.repeat)start();});
+window.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;if(e.target.closest('button')&&['Space','Enter'].includes(e.code))return;if(keyMap[e.code]){e.preventDefault();keys.add(keyMap[e.code]);}if(e.code==='Space'){e.preventDefault();if(!e.repeat)pause();}if(e.code==='KeyR'&&!e.repeat)start();});
 window.addEventListener('keyup',e=>{if(keyMap[e.code])keys.delete(keyMap[e.code]);});
 window.addEventListener('blur',()=>{keys.clear();if(state==='playing')pause();});document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='playing')pause();});
 document.querySelectorAll('[data-dir]').forEach(button=>{button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);keys.add(button.dataset.dir);});for(const name of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(name,()=>keys.delete(button.dataset.dir));});
 $('start').onclick=()=>state==='paused'?pause():start();$('restart').onclick=start;$('pause').onclick=pause;$('connect').onclick=connect;
 $('sound').onclick=()=>{initAudio();muted=!muted;$('sound').textContent=muted?'Ton aus':'Ton an';$('sound').setAttribute('aria-pressed',String(!muted));};
 $('sensitivity').oninput=e=>{sensitivity=Number(e.target.value);$('sensitivity-value').textContent=`${sensitivity.toFixed(1)}×`;};
-$('calibrate').onclick=()=>{if(!board||board.weight<5){$('board-message').textContent='Zum Kalibrieren Board verbinden und mittig darauf stehen.';return;}if(state==='playing')pause();calibrating=true;calibration=[];$('board-message').textContent='Ruhig in der Mitte stehen … 60 Messungen werden gemittelt.';};
+$('control-keyboard').onclick=()=>setControl('keyboard');$('control-board').onclick=()=>setControl('board');
+$('calibrate').onclick=()=>{if(controlMode!=='board'||!boardReady()){$('board-message').textContent='Zum Kalibrieren Balance Board auswählen, verbinden und mittig darauf stehen.';return;}if(state==='playing')pause();calibrating=true;calibration=[];$('board-message').textContent='Ruhig in der Mitte stehen … 60 Messungen werden gemittelt.';};
 $('level').onchange=e=>{levelIndex=Number(e.target.value);state='ready';$('mascot').hidden=true;gsap.killTweensOf($('mascot'));if(renderer)buildBoard();resetBall();updateBest();$('pause').textContent='Pause';showOverlay('Neuer Parcours.',levels[levelIndex].name+' — sammle alle drei Ringe und rolle ins Ziel.','Los geht’s ↗','DEINE NÄCHSTE HERAUSFORDERUNG');};
 updateBest();initScene();requestAnimationFrame(tick);

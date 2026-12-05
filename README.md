@@ -18,6 +18,12 @@ Die angezeigte Adresse öffnen (normalerweise http://localhost:5173).
 Pfeiltasten/WASD bewegen die Kugel, Leertaste pausiert, R startet neu.
 Auf Touch-Geräten gibt es ein Steuerkreuz. Nach dem Bedienen von Buttons ggf.
 ins Spielfeld klicken, damit die Spieltasten wieder den Fokus haben.
+Unter „Deine Balance“ lässt sich ausdrücklich zwischen **Tastatur** (auch für
+das Touch-Steuerkreuz) und **Balance Board** wechseln. Standard ist Tastatur.
+Eine Board-Verbindung ändert diese Auswahl nicht. Beim Wechsel während eines
+Laufs pausiert das Spiel, Zeit und gesammelte Ringe bleiben erhalten. Mit
+„Weiter geht’s“ fortsetzen. Ohne verfügbares Board lässt sich der Board-Modus
+nicht starten; dann verbinden oder wieder Tastatur wählen.
 Sammle alle drei Ringe und rolle ins grüne Ziel. Bestzeiten werden je Parcours
 lokal gespeichert. Ton startet nach Benutzeraktion und ist abschaltbar.
 
@@ -79,7 +85,7 @@ Terminal 1: `.venv/bin/python bridge/board_bridge.py`
 Terminal 2: `npm run dev`
 
 Chromium auf dem Pi öffnen: http://localhost:5173. Im Spiel bei
-`ws://localhost:8765` auf ↗ klicken. Mittig und ruhig auf dem Board stehen,
+`ws://localhost:8765` auf ↗ klicken und als Steuerung **Balance Board** auswählen. Mittig und ruhig auf dem Board stehen,
 „Mittelpunkt kalibrieren“ drücken und auf die Bestätigung warten. Dann starten.
 Die Kalibrierung mittelt 60 Messungen. Empfindlichkeit und Achsenumkehr lassen
 sich im Spiel einstellen. Beim Absteigen oder Signalverlust pausiert das Spiel.
